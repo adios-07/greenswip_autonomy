@@ -1,0 +1,6 @@
+[INFO] [1796299574.302532360] [mock_nav2_server]: Mock Nav2 ready: action /follow_waypoints
+[INFO] [1796299576.564880293] [mock_nav2_server]: FollowWaypoints: 3 waypoints
+[INFO] [1796299576.565202484] [mock_nav2_server]: Driving to waypoint 1 (3.0, 0.0)
+[INFO] [1796299583.302446284] [mock_nav2_server]: Reached waypoint 1
+[INFO] [1796299583.303296891] [mock_nav2_server]: Driving to waypoint 2 (5.0, 2.5)
+[WARN] [1796299585.763781986] [mock_nav2_server]: Goal canceled on the way to waypoint 2: vehicle stopped

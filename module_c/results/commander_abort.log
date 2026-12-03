@@ -1,0 +1,6 @@
+[INFO] [1796299576.561680306] [basic_navigator]: Following 3 goals....
+[INFO] [1796299576.665958524] [basic_navigator]: Heading to waypoint 1/3 (3.0, 0.0)
+[INFO] [1796299583.309669439] [basic_navigator]: Heading to waypoint 2/3 (5.0, 2.5)
+[WARN] [1796299585.722932571] [basic_navigator]: /pause_nav True received: aborting the active navigation task
+[INFO] [1796299585.723286588] [basic_navigator]: Canceling current task.
+[WARN] [1796299585.766976089] [basic_navigator]: Mission canceled by /pause_nav

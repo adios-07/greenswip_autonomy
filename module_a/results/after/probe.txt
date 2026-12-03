@@ -1,0 +1,11 @@
+msgs=901 rate=30.03Hz
+  x=+1.45 y=+0.62 yaw=  +45.5 truth=  +46.4 err=   -0.9
+  x=+2.00 y=+1.96 yaw=  +87.9 truth=  +88.8 err=   -0.9
+  x=+1.49 y=+3.33 yaw= +130.9 truth= +131.8 err=   -0.9
+  x=+0.18 y=+3.99 yaw= +173.8 truth= +174.7 err=   -0.9
+  x=-1.21 y=+3.59 yaw= -143.8 truth= -142.8 err=   -0.9
+  x=-1.97 y=+2.34 yaw= -100.8 truth=  -99.9 err=   -0.9
+  x=-1.68 y=+0.91 yaw=  -57.8 truth=  -56.9 err=   -0.9
+  x=-0.50 y=+0.06 yaw=  -15.4 truth=  -14.5 err=   -0.9
+  x=+0.95 y=+0.24 yaw=  +27.6 truth=  +28.5 err=   -0.9
+max pos step=0.020 m (expect ~0.013), max yaw step=0.58 deg (expect ~0.4)

@@ -1,0 +1,56 @@
+average rate: 29.999
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 31
+average rate: 30.002
+	min: 0.033s max: 0.034s std dev: 0.00017s window: 62
+average rate: 30.002
+	min: 0.033s max: 0.034s std dev: 0.00017s window: 93
+average rate: 29.999
+	min: 0.033s max: 0.034s std dev: 0.00018s window: 123
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00018s window: 154
+average rate: 30.001
+	min: 0.033s max: 0.034s std dev: 0.00018s window: 185
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00017s window: 215
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00017s window: 245
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00018s window: 275
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 306
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 336
+average rate: 29.999
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 367
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 398
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 428
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 458
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 489
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 519
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 550
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 580
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 611
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 641
+average rate: 30.001
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 672
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 702
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00020s window: 733
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 764
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 795
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 825
+average rate: 30.000
+	min: 0.033s max: 0.034s std dev: 0.00019s window: 856
