@@ -4,20 +4,18 @@
 
 **Tool:** Claude Code (Anthropic, model Claude Opus 5.5), run in the terminal inside this workspace on Ubuntu with ROS 2 Jazzy. It could read files, run shell and ROS 2 commands, and edit files. I reviewed what it ran and changed course when I disagreed.
 
-Prompts that shaped the work, in order:
+**How I used it, stage by stage:**
 
-| Stage | Prompt (as typed) | What came back |
+| Stage | What I asked for | What came back |
 |---|---|---|
-| Kick-off | "go through everything here" | A read of the brief and every provided file. It found that `mock_nav2_server.py` is an empty 0-byte file, that the brief's filename doesn't match the provided `Vision_control_starter.py`, and listed suspect bugs in `ekf_buggy.yaml`. |
-| Module A | "start with module A; but there is no gazebo involved anywhere here??... so we just need to setup a ros2 ws here and let these nodes run n see what it shows right? (i wanna do it myself)" | It said no workspace was needed just to observe, and gave a terminal-by-terminal plan. I ran the first baseline myself. |
-| Module A | "read before_ekf.log urself", then "you do it cleanly this time" | It re-ran the baseline in an isolated `ROS_DOMAIN_ID` with a measurement script. |
-| Module A | "now apply the fixes and run the after measurement; what will the fix be btw?" | Fixed config, before/after numbers, and a choice about editing the mock (see mistake 4) |
-| Module A | "make the launch file and re-measure", "so check it / finish it" | Launch file, RViz check, repo layout, README |
-| Module B | "start module B" | Control law, override, watchdog, measured on `/cmd_vel` |
-| Module C | "start module C" | Params file, a stand-in mock Nav2 server (the provided one was empty), the commander, RViz check |
-| Module C | "they gave new resources" | Diff of the new pack: only `mock_nav2_server.py` changed. Tested it with the commander, found it blocks itself, applied a 3-line fix after I chose that option. |
+| Kick-off | A review of the brief and every provided file, and a list of likely problems | It found that `mock_nav2_server.py` was an empty 0-byte file, that the brief's filename doesn't match the provided `Vision_control_starter.py`, and listed suspect bugs in `ekf_buggy.yaml`. |
+| Module A | A plan to run the mock sensors with the buggy EKF config and measure it | Confirmed that no workspace or simulator was needed, and gave a terminal-by-terminal plan. I ran the first baseline myself, then had it repeat the baseline cleanly in an isolated `ROS_DOMAIN_ID`. |
+| Module A | The fixes, with a before/after measurement | Fixed config, before/after numbers, a launch file, an RViz check, the repo layout and the README |
+| Module B | The control law and safety features, measured on `/cmd_vel` | Steering with deadband and damping, turn speed reduction, manual override, watchdog, and a recorder node to measure each one |
+| Module C | The Nav2 parameters and the commander | Params file, a stand-in mock Nav2 server (the provided one was empty), the commander, RViz check |
+| Module C | A check of the updated resource pack | Only `mock_nav2_server.py` had changed. Testing it with the commander showed that it blocks itself, and I chose to apply a 3-line fix. |
 
-I also asked questions to understand what was produced rather than accept it: "how did you get this from just video?", "o ig this was given by them not from our side... what did we solve in module b?", and "is it something we were supposed to do?" (see mistake 4).
+Along the way I asked it to explain how each part worked and which parts came from the provided starter code, rather than accepting the output as-is. That is how the scope problem in mistake 4 was caught.
 
 ## 2. Mistakes and hallucinations from the AI
 

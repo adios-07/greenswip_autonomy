@@ -66,7 +66,7 @@ Note: on Jazzy, the buggy config printed **nothing** to the terminal. The EKF do
 cd module_b
 python3 vision_control_starter.py          # reads sample_path.mp4 from this folder, publishes /cmd_vel
 # second terminal
-ros2 topic echo /cmd_vel
+ros2 topic echo /cmd_vel geometry_msgs/msg/Twist   # type given, so it works even if started before the node
 ros2 topic pub --once -w 1 /manual_override std_msgs/msg/Bool "{data: true}"    # immediate zero Twist
 ros2 topic pub --once -w 1 /manual_override std_msgs/msg/Bool "{data: false}"   # resume
 ```
