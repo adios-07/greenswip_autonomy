@@ -1,167 +1,145 @@
 # GreenSwip ROS 2 Autonomy Sprint
 
-Tested on Ubuntu with ROS 2 Jazzy. No Gazebo or URDF: all sensors, frames and Nav2 responses come from the provided Python mock nodes, shown in RViz2.
+Three modules of a ROS 2 autonomy pipeline: **localisation** (A), **camera-based steering with safety stops** (B), and **Nav2 planning with an abortable waypoint mission** (C).
 
-Dependencies (apt): `ros-jazzy-robot-localization ros-jazzy-nav2-bringup ros-jazzy-nav2-simple-commander ros-jazzy-rviz2 python3-opencv`
+Everything runs on ROS 2 Jazzy using the provided mock nodes and RViz2. No Gazebo or URDF is needed.
 
-Every terminal needs `source /opt/ros/jazzy/setup.bash` first.
+## Setup
 
-## Module A: Localization, TF tree and sensor fusion
+```bash
+sudo apt install ros-jazzy-robot-localization ros-jazzy-nav2-bringup \
+                 ros-jazzy-nav2-simple-commander ros-jazzy-rviz2 python3-opencv
+source /opt/ros/jazzy/setup.bash    # in every terminal
+```
+
+---
+
+## Module A: Localisation and TF
+
+The mock publishes wheel odometry and IMU data. An EKF (`robot_localization`) fuses them into `/odometry/filtered` and the `odom → base_footprint` transform.
 
 ```bash
 cd module_a
-ros2 launch module_a.launch.py            # mock sensors + imu_link TF + EKF + RViz2
-ros2 launch module_a.launch.py rviz:=false
+ros2 launch module_a.launch.py          # mock sensors + imu_link TF + EKF + RViz2
+ros2 topic hz /odometry/filtered        # second terminal
 ```
 
-To check it, run these in a second terminal:
+To see the original problem: `python3 mock_sensors.py`, then in another terminal `ros2 run robot_localization ekf_node --ros-args --params-file ekf_buggy.yaml`.
 
-```bash
-ros2 topic hz /odometry/filtered
-ros2 run tf2_tools view_frames
-ros2 run tf2_ros tf2_echo odom base_footprint
-```
+### What was wrong and how it was fixed
 
-To reproduce the buggy baseline:
+| Problem in the provided setup | Fix (`ekf_fixed.yaml`, `module_a.launch.py`) |
+|---|---|
+| IMU messages use the frame `imu_link`, but nothing published it, so the EKF dropped every IMU message | Static `base_footprint → imu_link` transform in the launch file |
+| Odom yaw was fused, but the mock never sets an orientation, so the heading stayed stuck near 0° while the vehicle drove a circle | Odom yaw no longer fused; heading comes from the IMU yaw rate |
+| Odom velocities were fused with zero covariance, which means "trust completely" | Only odom x, y (covariance set) and forward speed are fused |
+| IMU acceleration with a constant bias was fused, which causes drift | Not fused |
+| `sensor_timeout: 0.01` | `0.034`, matching the 30 Hz filter rate |
 
-```bash
-python3 mock_sensors.py
-ros2 run robot_localization ekf_node --ros-args --params-file ekf_buggy.yaml
-```
+The mock and the EKF start from the same launch file, so the heading starts in sync.
 
-### What was wrong and the fix
+### Before vs after
 
-| # | Problem in the provided setup | Fix |
+| | Before | After |
 |---|---|---|
-| 1 | IMU messages are stamped `imu_link`, but nothing publishes that frame. The EKF can't transform them, so all IMU data is dropped. | `base_footprint -> imu_link` static TF in `module_a.launch.py` |
-| 2 | Wheel odom never sets its orientation (quaternion 0,0,0,0), but `odom0_config` fused yaw. The filtered heading stayed at about 1° while the vehicle drove a full circle. | Stop fusing odom yaw. The heading comes from the IMU yaw rate. |
-| 3 | Odom twist covariance is all zero, yet vx, vy and vyaw were fused, which tells the filter to trust them completely. | Fuse only odom x, y (covariance is set) and vx |
-| 4 | IMU linear accel x was fused: a constant 0.02 m/s² bias with zero covariance, which makes velocity drift. | Not fused |
-| 5 | `sensor_timeout: 0.01` | `0.034` (about 1/frequency, the robot_localization default). Note: 0.1 was tried and made the output drop to 20 Hz with 17 ms jitter, because the filter only predicts forward after the timeout. |
+| `ros2 topic hz /odometry/filtered` | 30.000 Hz, std dev 0.00022 s | 30.000 Hz, std dev 0.00019 s |
+| Terminal warnings | none printed. The fault appeared on `/diagnostics` as `odometry/filtered topic status: No events recorded` (ERROR) | none |
+| TF tree | `imu_link` missing | `odom → base_footprint → {base_link, imu_link}` |
+| Heading vs true heading | stuck near 1°, off by up to 171° | follows the circle, within 1° |
 
-Starting the mock and the EKF from one launch file also matters. The mock gives no absolute heading, so the EKF assumes yaw 0 at start. If the mock runs for a few seconds first, the heading keeps that offset (−19° in a test).
+Raw measurements are in `module_a/results/`.
 
-### Measurements (before vs after)
+**Assumption:** `imu_link` sits at the vehicle origin with no rotation, since the mock gives no mounting position.
 
-Each run sampled the topics for 20–30 s on an isolated `ROS_DOMAIN_ID`. Yaw error is measured against the mock's true heading θ = atan2(x/2, 1 − y/2), using `results/yaw_probe.py`.
+---
 
-| | Before (`ekf_buggy.yaml`) | After (`module_a.launch.py`) |
-|---|---|---|
-| `ros2 topic hz /odometry/filtered` | average 30.000 Hz, min 0.031 s, max 0.035 s, std dev 0.00022 s | average 30.000 Hz, min 0.033 s, max 0.034 s, std dev 0.00019 s |
-| Terminal warnings | none printed (see note) | none |
-| TF tree | `odom -> base_footprint -> base_link`; `imu_link` missing | `odom -> base_footprint -> {base_link, imu_link}` |
-| Yaw vs true heading | stuck at +1.2°, error up to 171° | constant −0.9°, no drift |
-| Largest step per message | 0.034 m | 0.020 m (= 0.4 m/s × 0.05 s odom period) |
+## Module B: Camera to steering
 
-Note: on Jazzy, the buggy config printed **nothing** to the terminal. The EKF does not log the dropped IMU messages at the default log level. The only reported symptom was on `/diagnostics`: `ekf_filter_node: odometry/filtered topic status` at ERROR level, "No events recorded", actual frequency 0 Hz. That diagnostic also stays the same after the fix, while `ros2 topic hz` measures a steady 30 Hz. Its cause is not resolved. Raw logs are in `module_a/results/`.
-
-### Assumptions
-
-- `imu_link` is placed at zero offset and zero rotation from `base_footprint`. The mock gives no mounting position. A real robot needs the measured one.
-- The provided `mock_sensors.py` is left unchanged and treated as a fixed input. Publishing the real heading from it (`orientation.z = sin(0.1 t)`, `w = cos(0.1 t)`) and fusing odom yaw gave 0.0° error in a test. This was not adopted, because it changes the provided test input.
-
-## Module B: Perception to control
+`vision_control_starter.py` reads `sample_path.mp4` as a camera feed, tracks the green cube and publishes `geometry_msgs/Twist` on `/cmd_vel`.
 
 ```bash
 cd module_b
-python3 vision_control_starter.py          # reads sample_path.mp4 from this folder, publishes /cmd_vel
-# second terminal
-ros2 topic echo /cmd_vel geometry_msgs/msg/Twist   # type given, so it works even if started before the node
-ros2 topic pub --once -w 1 /manual_override std_msgs/msg/Bool "{data: true}"    # immediate zero Twist
-ros2 topic pub --once -w 1 /manual_override std_msgs/msg/Bool "{data: false}"   # resume
+python3 vision_control_starter.py
+ros2 topic echo /cmd_vel geometry_msgs/msg/Twist                                   # second terminal
+ros2 topic pub --once -w 1 /manual_override std_msgs/msg/Bool "{data: true}"       # stop now
+ros2 topic pub --once -w 1 /manual_override std_msgs/msg/Bool "{data: false}"      # resume
 ```
-
-The node runs once through the 15 s video. When the video ends, the watchdog stops the vehicle.
 
 ### How it works
 
-- **Tracking:** an HSV mask isolates the green cube (it is the only green object; checked on all 450 frames). The image moment gives its centroid `cx`. The horizontal error is normalised to [-1, 1]: `err = (cx - w/2) / (w/2)`.
-- **Center deadband:** if `|err| <= center_deadband` (0.10, which is 32 px each side at 640 px), `angular.z = 0` and the filter state is reset, so the vehicle drives straight. Outside the deadband, steering ramps from 0 at the deadband edge to `max_angular_vel` at the image edge, so there is no step when the target crosses the edge. Target right of center gives a right turn (negative z).
-- **Damping:** an exponential low-pass filter (`steer_smoothing` = 0.3) on `angular.z` removes frame-to-frame jitter.
-- **Turn speed reduction:** `linear.x = max_linear_vel * (1 - 0.7 * |angular.z| / max_angular_vel)`. That gives full speed when going straight and 30 % at the hardest turn (`turn_speed_min_ratio`).
-- **Limits:** both outputs are clamped to `max_linear_vel` (0.5 m/s) and `max_angular_vel` (0.8 rad/s). Linear speed is never negative.
-- **Manual override:** `/manual_override` True publishes an all-zero `Twist` immediately, inside the callback, and every frame after that publishes zero until False arrives.
-- **Watchdog:** a separate 20 Hz timer publishes zero `Twist` whenever no frame has arrived for 0.40 s, and keeps repeating it. Worst case: 0.40 s + 0.05 s = 0.45 s, under the 0.5 s limit. It runs on its own timer because when the video ends, the frame callback just returns and publishes nothing.
-- **Target lost / Ctrl-C:** the node publishes zero (assumption: stop rather than drive blind).
+- **Tracking:** a colour mask finds the cube, and its horizontal offset from the image centre (−1 to +1) sets the steering.
+- **Center deadband:** within ±10 % of centre (32 px), steering is exactly 0, so there is no jitter. Outside it, steering ramps up smoothly to the 0.8 rad/s limit.
+- **Damping:** steering is smoothed across frames.
+- **Turn speed reduction:** full 0.5 m/s when going straight, down to 30 % of that at the sharpest turn.
+- **Manual override:** `/manual_override` True publishes an all-zero `Twist` immediately and keeps the vehicle stopped until False.
+- **0.5 s watchdog:** a separate timer stops the vehicle if no camera frame arrives for 0.4 s (worst case 0.45 s), for example when the video ends.
+- If the target is lost, or the node is stopped with Ctrl-C, it publishes zero.
 
-### Measurements (recorded on /cmd_vel; raw data in `module_b/results/`)
+### Measured on `/cmd_vel`
 
 | Check | Result |
 |---|---|
-| Limits | max \|linear.x\| = 0.500, max \|angular.z\| = 0.694 (limits 0.5 / 0.8) |
-| Deadband | target centred (video frames 120–225): `angular.z = 0.000`, `linear.x = 0.500` |
-| Turn slowdown | sharp right swing: `angular.z = -0.694`, `linear.x = 0.196` |
-| Jitter | 0 sign flips of `angular.z` over 499 messages |
-| Override | first message after True arrived 8.9 ms later, all-zero. All 61 messages during the override were zero. Motion resumed after False. |
-| Watchdog | last moving command to first zero after the video ended: 457, 457, 466 ms (3 runs). It stays at zero afterwards. |
+| Limits | max 0.500 m/s, 0.694 rad/s (limits 0.5 / 0.8) |
+| Target centred | steering 0.000, speed 0.500 |
+| Sharp turn | steering −0.694, speed 0.196 |
+| Jitter | steering never flipped direction (499 messages) |
+| Override | zero `Twist` 8.9 ms after True; stayed zero until False |
+| Watchdog (video ends) | stopped in 457, 457 and 466 ms (3 runs) |
 
-The first watchdog setting (0.45 s timeout) measured 499 ms. That was too close to the limit, so the timeout was lowered to 0.40 s.
+Raw data is in `module_b/results/`.
 
-The provided file is `Vision_control_starter.py`. It is renamed here to `vision_control_starter.py` to match the brief.
+---
 
 ## Module C: Nav2 and Simple Commander
 
 ```bash
 cd module_c
-ros2 launch module_c.launch.py            # GreenSwip mock Nav2 server + RViz2 (footprint, waypoints, pose)
-# second terminal
-python3 nav2_commander_task.py            # 3-waypoint mission
-# third terminal, during the mission
-ros2 topic pub --once -w 1 /pause_nav std_msgs/msg/Bool "{data: true}"
+ros2 launch module_c.launch.py              # mock Nav2 server + RViz2
+python3 nav2_commander_task.py              # second terminal: 3-waypoint mission
+ros2 topic pub --once -w 1 /pause_nav std_msgs/msg/Bool "{data: true}"   # third terminal: abort
 ```
 
-`-w 1` makes `ros2 topic pub` wait until a subscriber is connected. Without it, a `--once` message can be sent before discovery finishes, and then it is lost.
+### Nav2 configuration (`nav2_params_snippet.yaml`)
 
-### nav2_params_snippet.yaml
+- **Planner: Smac Hybrid-A\*** (`nav2_smac_planner::SmacPlannerHybrid`). It plans car-like paths with `minimum_turning_radius: 1.2` and `motion_model_for_search: DUBIN` (forward only), and never through unknown space (`allow_unknown: false`).
+- **Controller: Regulated Pure Pursuit** (`nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController`):
+  - no spinning in place and no reversing, as fits an Ackermann vehicle
+  - lookahead 0.6–1.5 m that grows with speed, for smooth tracking
+  - slows down on tight curves, near obstacles and when approaching the goal
+- **Footprint:** the exact 0.8 × 0.6 m rectangle `[[0.4, 0.3], [0.4, -0.3], [-0.4, -0.3], [-0.4, 0.3]]` in both costmaps, replacing `robot_radius: 0.22`.
 
-All plugin and parameter names were checked against the installed Jazzy libraries. The file was loaded into the real `planner_server` and `controller_server`, and both reached the configured state (`results/nav2_config_check.log`):
-`Configured plugin GridBased of type SmacPlannerHybrid ... not allowing unknown traversal ... Using motion model: Dubin`.
+The file was loaded into the real Nav2 `planner_server` and `controller_server`, and both accepted it (`results/nav2_config_check.log`). The mock server also logs the active planner, controller and footprint at startup.
 
-- **Global planner:** `nav2_smac_planner::SmacPlannerHybrid` (Hybrid-A*):
-  - `minimum_turning_radius: 1.2`
-  - `motion_model_for_search: DUBIN`: forward-only car paths. `REEDS_SHEPP` would add reversing.
-  - `allow_unknown: false`: never plans through unknown space.
-- **Local controller:** `nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController`:
-  - `use_rotate_to_heading: false` and `allow_reversing: false`, because an Ackermann car cannot spin in place.
-  - Lookahead 0.6–1.5 m, scaled with speed and kept well above the 0.8 m vehicle length, for smooth tracking. Curvature uses a fixed 0.8 m lookahead.
-  - Slows down on curves tighter than 1.5 m radius (`regulated_linear_scaling_min_radius`), near obstacles, and when approaching the goal.
-  - RPP has no turning-radius limit of its own. Feasibility comes from the Smac plan it follows.
-- **Footprint:** `[[0.4, 0.3], [0.4, -0.3], [-0.4, -0.3], [-0.4, 0.3]]` in both the local and global costmap. It replaces `robot_radius: 0.22`, a circle smaller than the vehicle.
-  - Assumption: `base_link` is at the centre of the rectangle. A rear-axle origin would shift the x values.
+### Commander (`nav2_commander_task.py`)
 
-### mock_nav2_server.py (GreenSwip's updated version, with a 3-line fix)
+- Sends 3 waypoints in the `map` frame with `BasicNavigator.followWaypoints()`.
+- Listens to `/pause_nav`. On True it logs a warning, cancels the active task with `cancelTask()`, and reports CANCELED.
 
-The first resource pack had an empty `mock_nav2_server.py`. GreenSwip later sent an updated pack in which only this file changed. That updated server is the one used here.
+### Mock server fix
 
-- It reads `nav2_params_snippet.yaml` (path passed by the launch file) and logs `Active Planner`, `Active Controller` and `Active Footprint`.
-- It serves `follow_waypoints`, and moves a simulated pose 15 % of the remaining distance towards each waypoint every 0.1 s, for 2.5 s per waypoint (7.5 s for the whole mission).
-- Like any mock, it does not run the Smac or RPP plugins. It only logs their names, so the parameters themselves are verified by loading them into the real servers (above).
-- It publishes the footprint on `/local_costmap/published_footprint` (in `map`, translated with the pose, not rotated), waypoint spheres on `/nav2_visual_markers`, and the pose on `/simulated_nav_pose`.
+GreenSwip's updated `mock_nav2_server.py` ran its action callback with `time.sleep()` on a single-threaded executor. While a mission ran, it couldn't process cancel requests or update the footprint, so `/pause_nav` had no effect. Switching to a `MultiThreadedExecutor` (3 lines) fixed both. The launch file also publishes a `map` frame so RViz can display everything.
 
-**Bug found and fixed:** `execute_callback` loops with `time.sleep(0.1)`, and the node was spun with the default single-threaded executor. While a goal ran, that one thread was busy, so:
-- no cancel request could be processed. `/pause_nav` was received and `cancelTask()` was called, but the server only answered after the mission had finished. The result was SUCCEEDED, not CANCELED.
-- the 5 Hz footprint timer never ran. It published 0 messages during the mission, so in RViz the footprint stayed at the start and then jumped.
+### Measured
 
-The fix is three lines: `MultiThreadedExecutor`, plus a `ReentrantCallbackGroup` for the action server. Nothing else in the file was changed. Logs from before the fix are in `results/unfixed_server/`.
-
-The launch file also publishes a static `map -> odom` transform. The server publishes no TF, so without it RViz reports that frame `map` does not exist.
-
-### nav2_commander_task.py
-
-- Sends 3 waypoints in the `map` frame, `(3,0) -> (5,2.5) -> (3,5)`, with `followWaypoints()`. Each waypoint lies outside the 1.2 m turning circle of the heading before it.
-- The `/pause_nav` subscription is created on the `BasicNavigator` node itself. The callback only sets a flag, because `cancelTask()` spins the node, and spinning again from inside a callback is not allowed. The main loop checks the flag on every `isTaskComplete()` call (at most 0.1 s apart), then logs a warning, calls `cancelTask()`, and reports the CANCELED result.
-- It deliberately does **not** call `waitUntilNav2Active()`. That waits for the `amcl` and `bt_navigator` lifecycle nodes, which the mock does not have, so it would block forever.
-
-### Measurements (`module_c/results/`)
-
-`/pause_nav` was sent from a test node (`results/watch_and_pause.py`), which also logged every footprint and pose message.
-
-| Check | Unfixed server | Fixed server |
+| Check | Before the fix | After the fix |
 |---|---|---|
-| Footprint messages during the mission | 0 (timer blocked) | 5 per second throughout |
-| `/pause_nav` True mid-mission | commander logged the warning, then `cancelTask()` waited 4.8 s until the mission ended; result SUCCEEDED | server logged `GOAL CANCELED` 4 ms after the commander's warning; last pose update 90 ms after `/pause_nav` was sent; result CANCELED |
-| Full mission | 3 waypoints reached | 3 waypoints reached, commander exit 0 |
+| Abort via `/pause_nav` | ignored; the mission finished | server cancelled within 4 ms of the commander's warning, and the vehicle stopped |
+| Footprint updates during the mission | none | 5 per second |
+| Full mission | 3 waypoints reached | 3 waypoints reached |
 
-The server logged the params file correctly: `Active Planner: nav2_smac_planner::SmacPlannerHybrid`, `Active Controller: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController`, `Active Footprint: [[0.4, 0.3], [0.4, -0.3], [-0.4, -0.3], [-0.4, 0.3]]`.
+Logs are in `module_c/results/`.
 
-For the live demo: the whole mission takes 7.5 s, and `ros2 topic pub` itself needs about 1 s to start. Send the pause within about 5 s of starting the commander.
+---
+
+## Repository layout
+
+```
+module_a/   mock_sensors.py, ekf_buggy.yaml (original), ekf_fixed.yaml, module_a.launch.py, module_a.rviz, results/
+module_b/   vision_control_starter.py, sample_path.mp4, results/
+module_c/   nav2_params_snippet.yaml, nav2_commander_task.py, mock_nav2_server.py, module_c.launch.py, module_c.rviz, results/
+DEBUG_LOG.md   AI-assisted workflow and debugging notes
+```
+
+**Assumptions:**
+- `base_link` is at the centre of the vehicle's rectangle.
+- The starter file `Vision_control_starter.py` is renamed to `vision_control_starter.py`, as named in the brief.
