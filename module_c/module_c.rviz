@@ -10,30 +10,25 @@ Visualization Manager:
       Cell Size: 1
       Plane Cell Count: 12
       Offset: {X: 3, Y: 2.5, Z: 0}
-    - Class: rviz_default_plugins/TF
-      Name: TF
-      Enabled: true
-      Show Names: true
-      Marker Scale: 1
-    - Class: rviz_default_plugins/Path
-      Name: Trail
-      Enabled: true
-      Topic:
-        Value: /mock_nav2/trail
-      Color: 0; 170; 255
-      Line Style: Billboards
-      Line Width: 0.04
     - Class: rviz_default_plugins/MarkerArray
       Name: Waypoints
       Enabled: true
       Topic:
-        Value: /mock_nav2/waypoints
+        Value: /nav2_visual_markers
     - Class: rviz_default_plugins/Polygon
       Name: Footprint
       Enabled: true
       Topic:
-        Value: /mock_nav2/footprint
+        Value: /local_costmap/published_footprint
       Color: 255; 255; 0
+    - Class: rviz_default_plugins/Pose
+      Name: Simulated pose
+      Enabled: true
+      Topic:
+        Value: /simulated_nav_pose
+      Shape: Axes
+      Axes Length: 0.4
+      Axes Radius: 0.04
   Global Options:
     Fixed Frame: map
     Frame Rate: 30
@@ -41,9 +36,9 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/TopDownOrtho
       Name: Current View
-      Scale: 120
+      Scale: 90
       X: 2.5
       Y: 2.5
 Window Geometry:
-  Width: 1000
-  Height: 750
+  Width: 1400
+  Height: 1000

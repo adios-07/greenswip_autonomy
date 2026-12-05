@@ -103,7 +103,7 @@ The provided file is `Vision_control_starter.py`. It is renamed here to `vision_
 
 ```bash
 cd module_c
-ros2 launch module_c.launch.py            # mock Nav2 server + RViz2 (footprint, waypoints, trail)
+ros2 launch module_c.launch.py            # GreenSwip mock Nav2 server + RViz2 (footprint, waypoints, pose)
 # second terminal
 python3 nav2_commander_task.py            # 3-waypoint mission
 # third terminal, during the mission
@@ -129,18 +129,22 @@ All plugin and parameter names were checked against the installed Jazzy librarie
 - **Footprint:** `[[0.4, 0.3], [0.4, -0.3], [-0.4, -0.3], [-0.4, 0.3]]` in both the local and global costmap. It replaces `robot_radius: 0.22`, a circle smaller than the vehicle.
   - Assumption: `base_link` is at the centre of the rectangle. A rear-axle origin would shift the x values.
 
-### mock_nav2_server.py (written here: the provided file was empty)
+### mock_nav2_server.py (GreenSwip's updated version, with a 3-line fix)
 
-- Serves the `follow_waypoints` action (`nav2_msgs/action/FollowWaypoints`), which `BasicNavigator.followWaypoints()` uses.
-- Simulates the vehicle at 0.4 m/s, with curvature clamped to 1 / 1.2 m and no reversing.
-- Publishes for RViz2:
-  - TF `map -> odom -> base_link`
-  - the footprint polygon, read from `nav2_params_snippet.yaml` by the launch file
-  - numbered waypoint markers: orange = active, green = reached
-  - the driven trail
-- On cancel, it stops the vehicle where it is and marks the goal canceled.
-- It does not run the planner or controller plugins. Those are only checked by loading the YAML, as described above.
-- Waypoint orientation is ignored. A waypoint counts as reached within 0.3 m.
+The first resource pack had an empty `mock_nav2_server.py`. GreenSwip later sent an updated pack in which only this file changed. That updated server is the one used here.
+
+- It reads `nav2_params_snippet.yaml` (path passed by the launch file) and logs `Active Planner`, `Active Controller` and `Active Footprint`.
+- It serves `follow_waypoints`, and moves a simulated pose 15 % of the remaining distance towards each waypoint every 0.1 s, for 2.5 s per waypoint (7.5 s for the whole mission).
+- Like any mock, it does not run the Smac or RPP plugins. It only logs their names, so the parameters themselves are verified by loading them into the real servers (above).
+- It publishes the footprint on `/local_costmap/published_footprint` (in `map`, translated with the pose, not rotated), waypoint spheres on `/nav2_visual_markers`, and the pose on `/simulated_nav_pose`.
+
+**Bug found and fixed:** `execute_callback` loops with `time.sleep(0.1)`, and the node was spun with the default single-threaded executor. While a goal ran, that one thread was busy, so:
+- no cancel request could be processed. `/pause_nav` was received and `cancelTask()` was called, but the server only answered after the mission had finished. The result was SUCCEEDED, not CANCELED.
+- the 5 Hz footprint timer never ran. It published 0 messages during the mission, so in RViz the footprint stayed at the start and then jumped.
+
+The fix is three lines: `MultiThreadedExecutor`, plus a `ReentrantCallbackGroup` for the action server. Nothing else in the file was changed. Logs from before the fix are in `results/unfixed_server/`.
+
+The launch file also publishes a static `map -> odom` transform. The server publishes no TF, so without it RViz reports that frame `map` does not exist.
 
 ### nav2_commander_task.py
 
@@ -150,10 +154,14 @@ All plugin and parameter names were checked against the installed Jazzy librarie
 
 ### Measurements (`module_c/results/`)
 
-| Check | Result |
-|---|---|
-| Full mission | all 3 waypoints reached in order, commander exit 0 (screenshots `rviz_mid_mission.png`, `rviz_mission_complete.png`) |
-| Abort | commander warning `/pause_nav True received: aborting the active navigation task`. The vehicle's last movement came 20 ms after that warning, and the server confirmed the cancel 41 ms after it. Over the next 206 TF messages the pose stayed the same. Result: CANCELED. |
-| Turning radius | tightest turn driven: 2.29 m radius (limit 1.2 m). These waypoints never needed the limit. |
+`/pause_nav` was sent from a test node (`results/watch_and_pause.py`), which also logged every footprint and pose message.
 
-The `ros2 topic pub` command itself took about 1 s to start and send. That time is the CLI starting up, not the commander reacting.
+| Check | Unfixed server | Fixed server |
+|---|---|---|
+| Footprint messages during the mission | 0 (timer blocked) | 5 per second throughout |
+| `/pause_nav` True mid-mission | commander logged the warning, then `cancelTask()` waited 4.8 s until the mission ended; result SUCCEEDED | server logged `GOAL CANCELED` 4 ms after the commander's warning; last pose update 90 ms after `/pause_nav` was sent; result CANCELED |
+| Full mission | 3 waypoints reached | 3 waypoints reached, commander exit 0 |
+
+The server logged the params file correctly: `Active Planner: nav2_smac_planner::SmacPlannerHybrid`, `Active Controller: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController`, `Active Footprint: [[0.4, 0.3], [0.4, -0.3], [-0.4, -0.3], [-0.4, 0.3]]`.
+
+For the live demo: the whole mission takes 7.5 s, and `ros2 topic pub` itself needs about 1 s to start. Send the pause within about 5 s of starting the commander.
